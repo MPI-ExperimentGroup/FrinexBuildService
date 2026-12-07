@@ -24,6 +24,13 @@
 # experiments outside their publishDate/expiryDate window are excluded
 today=$(date +%Y-%m-%d)
 recentUseDates="$(date -d "$(date +%Y-%m-01) -5 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -4 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -3 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -2 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -1 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -0 month" +%Y-%m)"
+recentUseEpochStart=$(date -d "$(date +%Y-%m-01) -5 month" +%s)
+# some admin builds serialise dates as ISO strings and others as epoch seconds, so both are checked
+has_recent_use() {
+    grep -qE "sessionFirstAndLastSeen.*\]\]" "$1" 2>/dev/null || return 1
+    grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" "$1" && return 0
+    grep -oE "sessionFirstAndLastSeen.*" "$1" | grep -oE "[0-9]{10}(\.[0-9]+)?" | awk -v start="$recentUseEpochStart" '$1 >= start { found = 1; exit } END { exit !found }'
+}
 serviceNameArray=$(find /FrinexBuildService/artifacts -name "*.xml" -type f -print0 2>/dev/null | \
     xargs -0 awk '
         FNR == 1 { inDep = 0; buf = ""; found = 0 }
@@ -53,7 +60,10 @@ serviceNameArray=$(find /FrinexBuildService/artifacts -name "*.xml" -type f -pri
         [[ "$publishDate" && "$today" < "$publishDate" ]] && continue
         if [[ "$expiryDate" && "$today" > "$expiryDate" ]]; then
             # keep expired experiments only if they have recent use in the last 6 months
-            hasRecentStats=$(find /FrinexBuildService/artifacts/"$experimentName" -name "*_admin-public_usage_stats.json" -exec grep -lE "sessionFirstAndLastSeen.*($recentUseDates)" {} \; 2>/dev/null | head -1)
+            hasRecentStats=""
+            for statsFile in /FrinexBuildService/artifacts/"$experimentName"/*_admin-public_usage_stats.json; do
+                has_recent_use "$statsFile" && hasRecentStats="$statsFile" && break
+            done
             [[ -z "$hasRecentStats" ]] && continue
         fi
         case "$deploymentState" in
@@ -143,7 +153,7 @@ for serviceName in $serviceNameArray; do
             needsStartingProduction=$(( $needsStartingProduction + $isProduction ))
             echo 'not running and no usage stats found, possibly newly deployed, requesting start'
             curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?${adminServiceName}"
-        elif grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" "$usageStatsJson"; then
+        elif has_recent_use "$usageStatsJson"; then
             ((needsStarting++))
             needsStartingStaging=$(( $needsStartingStaging + $isStaging ))
             needsStartingProduction=$(( $needsStartingProduction + $isProduction ))
@@ -223,7 +233,7 @@ for serviceName in $serviceNameArray; do
                         ((proxyProductionTestAdminHealthy++))
                     else
                         echo "Not proxyProductionTestAdminHealthy $adminContextPath"
-                        if grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json" 2>/dev/null; then
+                        if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"; then
                             ((needsStarting++))
                             needsStartingProduction=$(( $needsStartingProduction + $isProduction ))
                             echo "$adminServiceName requesting start up"
@@ -259,7 +269,7 @@ for serviceName in $serviceNameArray; do
             # cat /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
             # echo ""
             echo ""
-            if cat /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp | grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]"; then 
+            if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp"; then
                 ((hasRecentUse++))
                 hasRecentUseStaging=$(( $hasRecentUseStaging + $isStaging ))
                 hasRecentUseProduction=$(( $hasRecentUseProduction + $isProduction ))
@@ -297,7 +307,7 @@ for serviceName in $serviceNameArray; do
                     fi
                 else
                     rm /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
-                    if grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json" 2>/dev/null; then
+                    if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"; then
                         ((needsUpdating++))
                         needsUpdatingStaging=$(( $needsUpdatingStaging + $isStaging ))
                         needsUpdatingProduction=$(( $needsUpdatingProduction + $isProduction ))
@@ -320,7 +330,7 @@ for serviceName in $serviceNameArray; do
                 echo "web component OK"
             else
                 echo "healthResult: $healthResult"
-                if grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json" 2>/dev/null; then
+                if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"; then
                     ((needsUpdating++))
                     needsUpdatingStaging=$(( $needsUpdatingStaging + $isStaging ))
                     needsUpdatingProduction=$(( $needsUpdatingProduction + $isProduction ))
@@ -347,7 +357,7 @@ done
 
 echo "starting missing services"
 serviceNameUpdatedArray=$(sudo docker service ls --format '{{.Name}}' | sed -E 's/_web([_0-9]+)?$/_web/' | sed -E 's/_admin([_0-9]+)?$/_admin/' | grep -E "_staging_web$|_production_web|_staging_admin$|_production_admin$" | sort | uniq)
-for expectedServiceName in $(grep -lE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" /FrinexBuildService/artifacts/*/*_admin-public_usage_stats.json | awk -F '/' '{print $5}' | sed 's/_admin-public_usage_stats.json//g'); do
+for expectedServiceName in $(for statsFile in /FrinexBuildService/artifacts/*/*_admin-public_usage_stats.json; do has_recent_use "$statsFile" && echo "$statsFile"; done | awk -F '/' '{print $5}' | sed 's/_admin-public_usage_stats.json//g'); do
     echo "expectedServiceName: $expectedServiceName"
     if [[ $serviceNameUpdatedArray == *"${expectedServiceName}_admin"* ]]; then
         echo "${expectedServiceName}_admin OK"
