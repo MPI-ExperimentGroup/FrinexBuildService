@@ -224,7 +224,7 @@ for serviceName in $serviceNameArray; do
                     ((proxyProductionAdminChecked++))
                     # the tomcat and swarm admins share the same database, so the usage stats are taken from the swarm admin
                     curl -k --silent https://$productionSwarmHost/$adminContextPath/public_usage_stats > /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
-                    headerResult=$(curl -k -I --connect-timeout 1 --max-time 1 --fail-early --silent -H 'Content-Type: application/json' https://frinexproduction.mpi.nl/$webContextPath/actuator/health | grep "Content-Type")
+                    headerResult=$(curl -k --silent -o /dev/null -w '%{content_type}' --connect-timeout 1 --max-time 1 https://frinexproduction.mpi.nl/$webContextPath/actuator/health)
                     if [[ "$headerResult" == *"json"* ]]; then
                         ((proxyProductionWebHealthy++))
                     else
@@ -238,13 +238,13 @@ for serviceName in $serviceNameArray; do
                     # START during the tomcat to docker change over we are testing the production test URL here
                     ((proxyProductionTestWebChecked++))
                     ((proxyProductionTestAdminChecked++))
-                    headerResult=$(curl -k -I --connect-timeout 1 --max-time 1 --fail-early --silent -H 'Content-Type: application/json' https://$productionSwarmHost/$webContextPath/actuator/health | grep "Content-Type")
+                    headerResult=$(curl -k --silent -o /dev/null -w '%{content_type}' --connect-timeout 1 --max-time 1 https://$productionSwarmHost/$webContextPath/actuator/health)
                     if [[ "$headerResult" == *"json"* ]]; then
                         ((proxyProductionTestWebHealthy++))
                     else
                         echo "Not proxyProductionTestWebHealthy $webContextPath"
                     fi
-                    headerResult=$(curl -k -I --connect-timeout 5 --max-time 10 --fail-early --silent -H 'Content-Type: application/json' https://$productionSwarmHost/$adminContextPath/actuator/health | grep "Content-Type")
+                    headerResult=$(curl -k --silent -o /dev/null -w '%{content_type}' --connect-timeout 5 --max-time 10 https://$productionSwarmHost/$adminContextPath/actuator/health)
                     if [[ "$headerResult" == *"json"* ]]; then
                         ((proxyProductionTestAdminHealthy++))
                     else
@@ -260,7 +260,7 @@ for serviceName in $serviceNameArray; do
                     ((proxyStagingWebChecked++))
                     ((proxyStagingAdminChecked++))
                     curl -k --silent https://frinexstaging.mpi.nl/$adminContextPath/public_usage_stats > /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
-                    headerResult=$(curl -k -I --connect-timeout 1 --max-time 1 --fail-early --silent -H 'Content-Type: application/json' https://frinexstaging.mpi.nl/$webContextPath/actuator/health | grep "Content-Type")
+                    headerResult=$(curl -k --silent -o /dev/null -w '%{content_type}' --connect-timeout 1 --max-time 1 https://frinexstaging.mpi.nl/$webContextPath/actuator/health)
                     if [[ "$headerResult" == *"json"* ]]; then
                         ((proxyStagingWebHealthy++))
                     else
