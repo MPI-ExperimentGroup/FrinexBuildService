@@ -23,6 +23,8 @@
 # staging services run for debug/draft/staging/production; production services run for production only
 # experiments outside their publishDate/expiryDate window are excluded
 today=$(date +%Y-%m-%d)
+# frinexproduction.mpi.nl is the legacy tomcat server; change this to frinexproduction.mpi.nl once it has been switched to the swarm
+productionSwarmHost="frinexproductiontest.mpi.nl"
 recentUseDates="$(date -d "$(date +%Y-%m-01) -5 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -4 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -3 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -2 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -1 month" +%Y-%m)|$(date -d "$(date +%Y-%m-01) -0 month" +%Y-%m)"
 recentUseEpochStart=$(date -d "$(date +%Y-%m-01) -5 month" +%s)
 # some admin builds serialise dates as ISO strings and others as epoch seconds, so both are checked
@@ -30,6 +32,24 @@ has_recent_use() {
     grep -qE "sessionFirstAndLastSeen.*\]\]" "$1" 2>/dev/null || return 1
     grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" "$1" && return 0
     grep -oE "sessionFirstAndLastSeen.*" "$1" | grep -oE "[0-9]{10}(\.[0-9]+)?" | awk -v start="$recentUseEpochStart" '$1 >= start { found = 1; exit } END { exit !found }'
+}
+# usage: request_restart <serviceName> <starting|updating>; each service is requested at most once per run
+request_restart() {
+    if [[ "$restartRequested" == *" $1 "* ]]; then
+        echo "$1 restart already requested"
+        return
+    fi
+    restartRequested="$restartRequested $1 "
+    if [[ "$2" == "starting" ]]; then
+        ((needsStarting++))
+        [[ "$1" == *_staging_* ]] && ((needsStartingStaging++))
+        [[ "$1" == *_production_* ]] && ((needsStartingProduction++))
+    else
+        ((needsUpdating++))
+        [[ "$1" == *_staging_* ]] && ((needsUpdatingStaging++))
+        [[ "$1" == *_production_* ]] && ((needsUpdatingProduction++))
+    fi
+    curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?$1"
 }
 serviceNameArray=$(find /FrinexBuildService/artifacts -name "*.xml" -type f -print0 2>/dev/null | \
     xargs -0 awk '
@@ -112,6 +132,7 @@ proxyProductionTestAdminChecked=0
 proxyProductionTestAdminHealthy=0
 
 fileInNeedOfSync=""
+restartRequested=" "
 
 # experiments with a sessionFirstAndLastSeen record matching the following months regex will be kept running
 echo "recentUseDates $recentUseDates"
@@ -148,17 +169,11 @@ for serviceName in $serviceNameArray; do
             ((recentyStarted++))
             recentyStartedStaging=$(( $recentyStartedStaging + $isStaging ))
             recentyStartedProduction=$(( $recentyStartedProduction + $isProduction ))
-            ((needsStarting++))
-            needsStartingStaging=$(( $needsStartingStaging + $isStaging ))
-            needsStartingProduction=$(( $needsStartingProduction + $isProduction ))
             echo 'not running and no usage stats found, possibly newly deployed, requesting start'
-            curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?${adminServiceName}"
+            request_restart "${adminServiceName}" starting
         elif has_recent_use "$usageStatsJson"; then
-            ((needsStarting++))
-            needsStartingStaging=$(( $needsStartingStaging + $isStaging ))
-            needsStartingProduction=$(( $needsStartingProduction + $isProduction ))
             echo "${adminServiceName} has recent use but is not running, requesting start"
-            curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?${adminServiceName}"
+            request_restart "${adminServiceName}" starting
         else
             # ((canBeTerminated++))
             # canBeTerminatedStaging=$(( $canBeTerminatedStaging + $isStaging ))
@@ -207,14 +222,15 @@ for serviceName in $serviceNameArray; do
                     echo production; 
                     ((proxyProductionWebChecked++))
                     ((proxyProductionAdminChecked++))
-                    curl -k --silent https://frinexproduction.mpi.nl/$adminContextPath/public_usage_stats > /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
+                    # the tomcat and swarm admins share the same database, so the usage stats are taken from the swarm admin
+                    curl -k --silent https://$productionSwarmHost/$adminContextPath/public_usage_stats > /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
                     headerResult=$(curl -k -I --connect-timeout 1 --max-time 1 --fail-early --silent -H 'Content-Type: application/json' https://frinexproduction.mpi.nl/$webContextPath/actuator/health | grep "Content-Type")
                     if [[ "$headerResult" == *"json"* ]]; then
                         ((proxyProductionWebHealthy++))
                     else
                         echo "Not proxyProductionWebHealthy $webContextPath"
                     fi
-                    if grep -q "sessionFirstAndLastSeen" /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp 2>/dev/null; then
+                    if curl -k --silent --connect-timeout 5 --max-time 30 https://frinexproduction.mpi.nl/$adminContextPath/public_usage_stats | grep -q "sessionFirstAndLastSeen"; then
                         ((proxyProductionAdminHealthy++))
                     else
                         echo "Not proxyProductionAdminHealthy $adminContextPath"
@@ -222,22 +238,20 @@ for serviceName in $serviceNameArray; do
                     # START during the tomcat to docker change over we are testing the production test URL here
                     ((proxyProductionTestWebChecked++))
                     ((proxyProductionTestAdminChecked++))
-                    headerResult=$(curl -k -I --connect-timeout 1 --max-time 1 --fail-early --silent -H 'Content-Type: application/json' https://frinexproductiontest.mpi.nl/$webContextPath/actuator/health | grep "Content-Type")
+                    headerResult=$(curl -k -I --connect-timeout 1 --max-time 1 --fail-early --silent -H 'Content-Type: application/json' https://$productionSwarmHost/$webContextPath/actuator/health | grep "Content-Type")
                     if [[ "$headerResult" == *"json"* ]]; then
                         ((proxyProductionTestWebHealthy++))
                     else
                         echo "Not proxyProductionTestWebHealthy $webContextPath"
                     fi
-                    headerResult=$(curl -k -I --connect-timeout 5 --max-time 10 --fail-early --silent -H 'Content-Type: application/json' https://frinexproductiontest.mpi.nl/$adminContextPath/actuator/health | grep "Content-Type")
+                    headerResult=$(curl -k -I --connect-timeout 5 --max-time 10 --fail-early --silent -H 'Content-Type: application/json' https://$productionSwarmHost/$adminContextPath/actuator/health | grep "Content-Type")
                     if [[ "$headerResult" == *"json"* ]]; then
                         ((proxyProductionTestAdminHealthy++))
                     else
                         echo "Not proxyProductionTestAdminHealthy $adminContextPath"
                         if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"; then
-                            ((needsStarting++))
-                            needsStartingProduction=$(( $needsStartingProduction + $isProduction ))
                             echo "$adminServiceName requesting start up"
-                            curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?$adminServiceName"
+                            request_restart "$adminServiceName" starting
                         fi
                     fi
                     # END during the tomcat to docker change over we are testing the production test URL here
@@ -256,10 +270,8 @@ for serviceName in $serviceNameArray; do
                         ((proxyStagingAdminHealthy++))
                     else
                         echo "Not proxyStagingAdminHealthy $adminContextPath"
-                        ((needsStarting++))
-                        needsStartingStaging=$(( $needsStartingStaging + $isStaging ))
                         echo "$adminServiceName requesting rebuild"
-                        curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?$adminServiceName"
+                        request_restart "$adminServiceName" starting
                     fi
                 fi
                 # end check the service connection throught the proxy
@@ -307,36 +319,27 @@ for serviceName in $serviceNameArray; do
                     fi
                 else
                     rm /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
-                    if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"; then
-                        ((needsUpdating++))
-                        needsUpdatingStaging=$(( $needsUpdatingStaging + $isStaging ))
-                        needsUpdatingProduction=$(( $needsUpdatingProduction + $isProduction ))
-                        echo ""
-                        echo 'admin not responding, needs updating';
-                        curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?$adminServiceName"
-                    fi
+                    # the swarm admin is health checked and restarted above (productionSwarmHost / frinexstaging), so a failed stats fetch only means the stats are not updated
+                    echo 'admin usage stats not available, keeping the last known usage stats';
                 fi
             fi
             # if its not been shutdown then check the web component and kill if not healthy (we could "service update --force" but that might keep repeating)
             # webPortNumber=$(sudo docker service inspect --format "{{.Endpoint.Ports}}" $webServiceName | awk '{print $4}')
             # if [[ "$webPortNumber" ]]; then
             if [[ $webServiceName == *_production_web ]]; then
-                deploymentType="production"
+                swarmProxyHost="$productionSwarmHost"
             else
-                deploymentType="staging"
+                swarmProxyHost="frinexstaging.mpi.nl"
             fi
-            healthResult=$(curl -k --silent -H 'Content-Type: application/json' https://frinex${deploymentType}.mpi.nl/${webContextPath}/actuator/health)
+            healthResult=$(curl -k --silent -H 'Content-Type: application/json' https://${swarmProxyHost}/${webContextPath}/actuator/health)
             if [[ $healthResult == *"\"status\":\"UP\""* ]]; then
                 echo "web component OK"
             else
                 echo "healthResult: $healthResult"
                 if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"; then
-                    ((needsUpdating++))
-                    needsUpdatingStaging=$(( $needsUpdatingStaging + $isStaging ))
-                    needsUpdatingProduction=$(( $needsUpdatingProduction + $isProduction ))
                     echo ""
                     echo "broken web component, requesting restart";
-                    curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?$webServiceName"
+                    request_restart "$webServiceName" updating
                 fi
             fi
             # else
@@ -356,22 +359,27 @@ for serviceName in $serviceNameArray; do
 done
 
 echo "starting missing services"
+serviceNameList=" $(echo $serviceNameArray) "
 serviceNameUpdatedArray=$(sudo docker service ls --format '{{.Name}}' | sed -E 's/_web([_0-9]+)?$/_web/' | sed -E 's/_admin([_0-9]+)?$/_admin/' | grep -E "_staging_web$|_production_web|_staging_admin$|_production_admin$" | sort | uniq)
 for expectedServiceName in $(for statsFile in /FrinexBuildService/artifacts/*/*_admin-public_usage_stats.json; do has_recent_use "$statsFile" && echo "$statsFile"; done | awk -F '/' '{print $5}' | sed 's/_admin-public_usage_stats.json//g'); do
     echo "expectedServiceName: $expectedServiceName"
+    # services outside serviceNameArray (undeployed, unpublished or not in this stage) would be stopped again by the excluded services check below
+    # expired experiments with recent use are already kept in serviceNameArray
+    if [[ "$serviceNameList" != *" ${expectedServiceName}_admin "* ]]; then
+        echo "${expectedServiceName} has recent use but is not in the current deployments, not starting"
+        continue
+    fi
     if [[ $serviceNameUpdatedArray == *"${expectedServiceName}_admin"* ]]; then
         echo "${expectedServiceName}_admin OK"
     else
-        ((needsStarting++))
         echo "${expectedServiceName}_admin requesting start up"
-        curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?${expectedServiceName}_admin"
+        request_restart "${expectedServiceName}_admin" starting
     fi
     if [[ $serviceNameUpdatedArray == *"${expectedServiceName}_web"* ]]; then
         echo "${expectedServiceName}_web OK"
     else
-        ((needsStarting++))
         echo "${expectedServiceName}_web requesting start up"
-        curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?${expectedServiceName}_web"
+        request_restart "${expectedServiceName}_web" starting
     fi
 done
 
