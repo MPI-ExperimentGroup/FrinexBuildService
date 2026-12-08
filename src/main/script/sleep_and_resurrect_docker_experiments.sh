@@ -384,13 +384,54 @@ for expectedServiceName in $(for statsFile in /FrinexBuildService/artifacts/*/*_
 done
 
 echo "stopping excluded services"
+# serviceNameArray only includes expired experiments whose saved usage stats show recent use, and those stats are only refreshed for services in serviceNameArray
+# so before stopping an excluded service its stats are refreshed from its running admin, and it is kept if it has recent use or was started within the last hour
+runningServiceList=" $(echo $serviceNameUpdatedArray) "
+excludedChecked=" "
+excludedKept=" "
 for runningServiceName in $serviceNameUpdatedArray; do
     runningAdminName=$(echo "$runningServiceName" | sed 's/_web$/_admin/g')
-    if [[ $serviceNameArray != *"$runningAdminName"* ]]; then
-        ((canBeTerminated++))
-        echo "$runningServiceName excluded from serviceNameArray, stopping"
-        sudo docker service ls --format '{{.Name}}' | grep -Ei "^${runningServiceName}[_0-9]*" | xargs -r sudo docker service rm
+    [[ "$serviceNameList" == *" $runningAdminName "* ]] && continue
+    excludedDirectory=$(echo "$runningAdminName" | sed -E 's/_(staging|production)_admin$//')
+    excludedStatsJson="/FrinexBuildService/artifacts/$excludedDirectory/$runningAdminName-public_usage_stats.json"
+    if [[ "$excludedChecked" != *" $runningAdminName "* ]]; then
+        excludedChecked="$excludedChecked$runningAdminName "
+        # only query a running admin, a request to a stopped admin would be routed to frinex_restart_experient.cgi and start it
+        if [[ "$runningServiceList" == *" $runningAdminName "* ]]; then
+            if [[ "$runningAdminName" == *_production_admin ]]; then
+                excludedHost="$productionSwarmHost"
+            else
+                excludedHost="frinexstaging.mpi.nl"
+            fi
+            sudo chown -R frinex:www-data /FrinexBuildService/artifacts/$excludedDirectory/
+            sudo chmod -R ug+rwx /FrinexBuildService/artifacts/$excludedDirectory/
+            curl -k --silent --connect-timeout 5 --max-time 60 "https://$excludedHost/$excludedDirectory-admin/public_usage_stats" > "$excludedStatsJson.temp"
+            if grep -qE "sessionFirstAndLastSeen.*\]\]" "$excludedStatsJson.temp"; then
+                mv -f "$excludedStatsJson.temp" "$excludedStatsJson"
+                fileInNeedOfSync="$fileInNeedOfSync $excludedStatsJson"
+            else
+                rm -f "$excludedStatsJson.temp"
+            fi
+        fi
+        has_recent_use "$excludedStatsJson" && excludedKept="$excludedKept$runningAdminName "
     fi
+    if [[ "$excludedKept" == *" $runningAdminName "* ]]; then
+        echo "$runningServiceName excluded from serviceNameArray but has recent use, keeping"
+        continue
+    fi
+    minutesSinceUpdated=""
+    for instanceName in $(sudo docker service ls --format '{{.Name}}' | grep -Ei "^${runningServiceName}[_0-9]*$"); do
+        instanceUpdatedAt=$(sudo docker service inspect --format '{{.UpdatedAt}}' "$instanceName")
+        instanceMinutes=$(( ($(date +%s) - $(date +%s -d "${instanceUpdatedAt:0:16}")) / 60 ))
+        [[ -z "$minutesSinceUpdated" || $instanceMinutes -lt $minutesSinceUpdated ]] && minutesSinceUpdated=$instanceMinutes
+    done
+    if [[ "$minutesSinceUpdated" && $minutesSinceUpdated -le 60 ]]; then
+        echo "$runningServiceName excluded from serviceNameArray but started $minutesSinceUpdated minutes ago, waiting"
+        continue
+    fi
+    ((canBeTerminated++))
+    echo "$runningServiceName excluded from serviceNameArray, stopping"
+    sudo docker service ls --format '{{.Name}}' | grep -Ei "^${runningServiceName}[_0-9]*" | xargs -r sudo docker service rm
 done
 
 if (( $canBeTerminated > 0 || $needsStarting > 0 || $needsUpdating > 0 )); then
