@@ -53,6 +53,8 @@ if [ -f /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war ]; 
                 sudo docker service ls --format '{{.Name}}' | grep -Ei "^${cleanedInput}[_0-9]*" | xargs -r sudo docker service rm &>> /usr/local/apache2/htdocs/frinex_restart_experient.log
                 echo "Please reload this page<br>"
                 echo "<button onClick=\"window.location.reload();\">Refresh Page</button>"
+                # the war has been renamed so it cannot be restarted here, the next request will build a new admin war
+                exit 0
             fi
         fi
         serviceStatus=$(sudo docker service ls | grep $cleanedInput | grep "1/1" | awk '{print $3}')
