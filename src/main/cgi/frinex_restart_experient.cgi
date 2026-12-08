@@ -124,7 +124,14 @@ elif [ -f /FrinexBuildService/artifacts/$experimentDirectory/$experimentDirector
     echo "$(date), not found, $cleanedInput, $QUERY_STRING" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
     if [[ "$cleanedInput" == *_staging_admin || "$cleanedInput" == *_production_admin ]]; then
         echo "Building admin war for $cleanedInput<br>"
-        curl -sk -u "BUILD_ADMIN_WAR_CREDENTIALS" "BUILD_ADMIN_WAR_URL?$cleanedInput" &>> /usr/local/apache2/htdocs/frinex_restart_experient.log
+        # this page is public, so the build response is only logged and the user gets a generic status
+        buildResponse=$(curl -sk -u "BUILD_ADMIN_WAR_CREDENTIALS" -w '\n%{http_code}' "BUILD_ADMIN_WAR_URL?$cleanedInput" 2>&1)
+        echo "$(date), build admin war, $cleanedInput, $buildResponse" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
+        case "${buildResponse##*$'\n'}" in
+            200|409) ;;
+            429|503) echo "The server is busy, please try again later<br>" ;;
+            *) echo "The experiment could not be started, please try again later<br>" ;;
+        esac
         echo "Please reload this page in a few minutes<br>"
         echo "<button onClick=\"window.location.reload();\">Refresh Page</button>"
     fi

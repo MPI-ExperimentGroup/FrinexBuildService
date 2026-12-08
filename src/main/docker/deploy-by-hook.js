@@ -908,8 +908,6 @@ function deployStagingAdmin(currentEntry, buildArtifactsJson, buildArtifactsFile
 }
 
 function deployProductionGui(currentEntry, retryCounter) {
-    syncDeleteFromSwarmNodes(currentEntry.buildName, "production");
-    syncDiffExperimentSwarmNodes(currentEntry.buildName);
     var stageStartTime = new Date().getTime();
     // gtwBuildingCount++;
     console.log("deployProductionGui started: " + currentEntry.buildName);
@@ -968,6 +966,9 @@ function deployProductionGui(currentEntry, retryCounter) {
                         // gtwBuildingCount--;
                     }
                 } else {
+                    // the existing production artifacts are only removed once the build is going ahead, an aborted build must leave the running experiment intact
+                    syncDeleteFromSwarmNodes(currentEntry.buildName, "production");
+                    syncDiffExperimentSwarmNodes(currentEntry.buildName);
                     storeResult(currentEntry.buildName, '<a href="' + currentEntry.buildName + '/' + currentEntry.buildName + '_production.txt?' + new Date().getTime() + '">building</a>', "production", "web", false, true, false);
                     if (fs.existsSync(productionConfigFile)) {
                         console.log("deployProductionGui found: " + productionConfigFile);
