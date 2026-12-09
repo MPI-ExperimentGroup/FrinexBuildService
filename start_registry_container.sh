@@ -88,24 +88,28 @@ else
    for nodeName in $(docker node ls --format "{{.Hostname}}")
    do
       echo "$nodeName"
-      # remove the old frinex_synchronisation_service
-      docker service rm frinex_synchronisation_service_$nodeName
+      # remove the old frinex_synchronisation_service (both the short name and any created with the FQDN)
+      docker service rm frinex_synchronisation_service_${nodeName%%.*}
+      if [ "$nodeName" != "${nodeName%%.*}" ]; then docker service rm frinex_synchronisation_service_$nodeName; fi
    done
    serviceCount=0
    for nodeName in $(docker node ls --format "{{.Hostname}}")
    do
-      echo "$nodeName"
+      # nodes may report either the short hostname (lux27) or the FQDN (lux27.mpi.nl) depending on the OS configuration
+      # the constraint must use the hostname exactly as docker reports it, everything else uses the short name
+      shortNodeName=${nodeName%%.*}
+      echo "$nodeName ($shortNodeName)"
       # start the frinex_synchronisation_service
       docker service create -d \
       --constraint node.hostname==$nodeName \
       --replicas-max-per-node=1 \
       --replicas=1 \
-      -e 'ServiceHostname={{.Node.Hostname}}' \
+      -e "ServiceHostname=$shortNodeName" \
       -p 220$serviceCount:22 \
       --mount type=volume,src=buildServerTarget,dst=/FrinexBuildService/artifacts \
       --mount type=volume,src=protectedDirectory,dst=/FrinexBuildService/protected \
       --mount=type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \
-      --name frinex_synchronisation_service_$nodeName $DOCKER_REGISTRY/frinex_synchronisation_service:latest
+      --name frinex_synchronisation_service_$shortNodeName $DOCKER_REGISTRY/frinex_synchronisation_service:latest
 
       # --network frinex_synchronisation_net \
 

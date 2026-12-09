@@ -24,6 +24,8 @@
 # that is not used in a service will be cleaned to save disk space. Any 
 # image that is local and used by a service but not in the registry will
 # be pushed to the registry for other nodes to access.
+# nodes may report either the short hostname (lux27) or the FQDN (lux27.mpi.nl), always use the short name here
+ServiceHostname="${ServiceHostname%%.*}"
 while true
 do
     echo "DOCKER_REGISTRY"
@@ -158,8 +160,9 @@ do
     # for each node rsync pull any missing files then make a lock file to prevent that node being pulled again
     for servicePortAndNode in $(sudo docker service ls --format "{{.Ports}}{{.Name}}" -f "name=frinex_synchronisation_service" | sed 's/[*:]//g' | sed 's/->22\/tcp//g')
     do
-        servicePort=$(echo $servicePortAndNode | sed 's/frinex_synchronisation_service_[a-zA-Z0-9]*//g')
+        servicePort=$(echo $servicePortAndNode | sed 's/frinex_synchronisation_service_[a-zA-Z0-9.-]*//g')
         nodeName=$(echo $servicePortAndNode | sed 's/[0-9]*frinex_synchronisation_service_//g')
+        nodeName="${nodeName%%.*}"
         echo "nodeName: $nodeName"
         echo "servicePort: $servicePort"
         if [ "$nodeName" == "$ServiceHostname" ]; then
