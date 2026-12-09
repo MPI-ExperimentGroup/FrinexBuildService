@@ -105,7 +105,7 @@ else
       --replicas-max-per-node=1 \
       --replicas=1 \
       -e "ServiceHostname=$shortNodeName" \
-      -p 220$serviceCount:22 \
+      --publish published=220$serviceCount,target=22,mode=host \
       --mount type=volume,src=buildServerTarget,dst=/FrinexBuildService/artifacts \
       --mount type=volume,src=protectedDirectory,dst=/FrinexBuildService/protected \
       --mount=type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock \

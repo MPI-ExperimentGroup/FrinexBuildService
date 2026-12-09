@@ -13,9 +13,10 @@ if [[ "$buildName" == "" ]]; then
 else if [ ! -d "/FrinexBuildService/artifacts/$buildName" ]; then
         echo "directory not found /FrinexBuildService/artifacts/$buildName"
     else
-        for servicePortAndNode in $(sudo docker service ls --format "{{.Ports}}{{.Name}}" -f "name=frinex_synchronisation_service" | sed 's/[*:]//g' | sed 's/->22\/tcp//g')
+        # the sync services publish their ssh port in host mode, which docker service ls does not show, so read the published port from the service spec
+        for servicePortAndNode in $(sudo docker service ls --format "{{.Name}}" | grep "^frinex_synchronisation_service_" | xargs -r -n1 sudo docker service inspect --format "{{range .Spec.EndpointSpec.Ports}}{{.PublishedPort}}{{end}}{{.Spec.Name}}")
         do
-            servicePort=$(echo $servicePortAndNode | sed 's/frinex_synchronisation_service_[a-zA-Z0-9]*//g')
+            servicePort=$(echo $servicePortAndNode | sed 's/frinex_synchronisation_service_[a-zA-Z0-9.-]*//g')
             nodeName=$(echo $servicePortAndNode | sed 's/[0-9]*frinex_synchronisation_service_//g')
             echo "buildName: $buildName"
             echo "nodeName: $nodeName"
