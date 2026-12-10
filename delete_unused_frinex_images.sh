@@ -62,7 +62,7 @@ workingDir=$(pwd -P)
 cd $(dirname "$0")/src/main/
 
 # check that the properties to be used match the current machine
-if ! grep -q $(hostname) config/publish.properties; then 
+if ! grep -qE "^buildHost\s*=\s*$(hostname -f)\s*$" config/publish.properties; then 
     echo "Cannot clean up the m2Directory volume because the publish.properties does not match the current machine.";
 else
     read -p "Press enter to delete and regenerate the m2Directory (a slow process and not mandatory)"

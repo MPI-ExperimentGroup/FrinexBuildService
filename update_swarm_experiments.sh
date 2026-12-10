@@ -27,7 +27,7 @@ workingDir=$(pwd -P)
 cd $(dirname "$0")/src/main/config
 
 # check that the properties to be used match the current machine
-if ! grep -q $(hostname) publish.properties; then 
+if ! grep -qE "^buildHost\s*=\s*$(hostname -f)\s*$" publish.properties; then 
     echo "Aborting because the publish.properties does not match the current machine.";
 else
     for currentService in $(sudo docker service ls | grep -E "_staging" | grep -E "_admin" | awk '{print $2}')
