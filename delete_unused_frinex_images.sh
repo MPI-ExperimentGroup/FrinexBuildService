@@ -62,21 +62,21 @@ workingDir=$(pwd -P)
 cd $(dirname "$0")/src/main/
 
 # check that the properties to be used match the current machine
-if ! grep -qE "^buildHost\s*=\s*$(hostname -f)\s*$" config/publish.properties; then 
-    echo "Cannot clean up the m2Directory volume because the publish.properties does not match the current machine.";
-else
-    read -p "Press enter to delete and regenerate the m2Directory (a slow process and not mandatory)"
-    echo "Deleting and regenerating the m2Directory"
-    docker run -v m2Directory:/maven/.m2/ -i frinexapps-jdk:alpha /bin/bash -c 'rm -rf /maven/.m2/*'
+#if ! grep -qE "^buildHost\s*=\s*$(hostname -f)\s*$" config/publish.properties; then 
+#    echo "Cannot clean up the m2Directory volume because the publish.properties does not match the current machine.";
+#else
+#    read -p "Press enter to delete and regenerate the m2Directory (a slow process and not mandatory)"
+#    echo "Deleting and regenerating the m2Directory"
+#    docker run -v m2Directory:/maven/.m2/ -i frinexapps-jdk:alpha /bin/bash -c 'rm -rf /maven/.m2/*'
     # copy the maven settings to the .m2 directory
-    cat $workingDir/src/main/config/settings.xml | docker run -v m2Directory:/maven/.m2/ -i frinexapps-jdk:alpha /bin/bash -c 'cat > /maven/.m2/settings.xml'
+#    cat $workingDir/src/main/config/settings.xml | docker run -v m2Directory:/maven/.m2/ -i frinexapps-jdk:alpha /bin/bash -c 'cat > /maven/.m2/settings.xml'
 
     # iterate all remaining images and make sure the maven dependencies are in the m2Directory volume
-    imagesList=$(docker image ls | grep -E "frinexapps-jdk" | awk '{print $2}')
-    for tagName in $imagesList
-    do
-        echo "tagName: $tagName"
+#    imagesList=$(docker image ls | grep -E "frinexapps-jdk" | awk '{print $2}')
+#    for tagName in $imagesList
+#    do
+#        echo "tagName: $tagName"
         # instaling the pom to make sure the .m2 directory dependencies are available for this image
-        docker run --rm -v m2Directory:/maven/.m2/ -w /ExperimentTemplate frinexapps-jdk:$tagName /bin/bash -c "mvn install -pl '!gwt-cordova,!registration' -Djdk.xml.xpathExprGrpLimit=140 -Djdk.xml.xpathExprOpLimit=650 -Djdk.xml.xpathTotalOpLimit=150 -gs /maven/.m2/settings.xml"
-    done
-fi
+#        docker run --rm -v m2Directory:/maven/.m2/ -w /ExperimentTemplate frinexapps-jdk:$tagName /bin/bash -c "mvn install -pl '!gwt-cordova,!registration' -Djdk.xml.xpathExprGrpLimit=140 -Djdk.xml.xpathExprOpLimit=650 -Djdk.xml.xpathTotalOpLimit=150 -gs /maven/.m2/settings.xml"
+#    done
+#fi

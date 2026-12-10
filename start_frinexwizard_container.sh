@@ -30,10 +30,11 @@ if ! grep -qE "^buildHost\s*=\s*$(hostname -f)\s*$" config/publish.properties; t
     echo "Aborting because the publish.properties does not match the current machine.";
 else
     # build the frinexwizard dockerfile
-    docker build -f docker/frinexwizard.Dockerfile -t frinexwizard:latest .
+    echo "skipping the step of building the docker image because the run command also pulls the changes from ExperimentTemplate"
+    #docker build --no-cache -f docker/frinexwizard.Dockerfile -t frinexwizard:latest .
     # --no-cache 
-    docker image tag frinexwizard:latest frinexbuild.mpi.nl/frinexwizard:latest
-    docker image push frinexbuild.mpi.nl/frinexwizard:latest
+    #docker image tag frinexwizard:latest frinexbuild.mpi.nl/frinexwizard:latest
+    #docker image push frinexbuild.mpi.nl/frinexwizard:latest
     # remove the old frinexwizard
     # docker stop frinexwizard
     docker service rm frinexwizard

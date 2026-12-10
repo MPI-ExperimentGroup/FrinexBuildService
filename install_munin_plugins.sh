@@ -55,7 +55,7 @@ else
     sudo mv /tmp/frinex_swarm_nodes_munin_plugin.sh /usr/lib/munin/plugins/frinex_swarm_nodes
     sudo chmod 775 /usr/lib/munin/plugins/frinex_swarm_nodes
     sudo chown root:root /usr/lib/munin/plugins/frinex_swarm_nodes
-    sudo ln -s /usr/lib/munin/plugins/frinex_swarm_nodes /etc/munin/plugins/frinex_swarm_nodes_node1_node2_node3
+    sudo ln -s /usr/lib/munin/plugins/frinex_swarm_nodes /etc/munin/plugins/frinex_swarm_nodes_lux27_lux28_lux29
 
     # instal the experiment stats plugin and working directory
     sudo mkdir -p /srv/frinex_munin_data/stats
@@ -72,18 +72,23 @@ else
     # instal the tomcat experiment stats plugin and working directories
     sudo mkdir -p /srv/frinex_munin_data/stats_tomcat_frinexstaging
     sudo mkdir -p /srv/frinex_munin_data/stats_tomcat_frinexproduction
-    sudo mkdir -p /srv/frinex_munin_data/stats_tomcat_productionother
-    cp script/frinex_experiment_stats_munin_tomcat_plugin.sh /tmp/frinex_experiment_stats_munin_tomcat_plugin.sh
-    chmod 777 /tmp/frinex_experiment_stats_munin_tomcat_plugin.sh
+    sudo mkdir -p /srv/frinex_munin_data/stats_tomcat_frinexbq4
+    #sudo mkdir -p /srv/frinex_munin_data/stats_tomcat_ems15
+    #cp script/frinex_experiment_stats_munin_tomcat_plugin.sh /tmp/frinex_experiment_stats_munin_tomcat_plugin.sh
+    #chmod 777 /tmp/frinex_experiment_stats_munin_tomcat_plugin.sh
     sudo rm /usr/lib/munin/plugins/frinex_experiment_stats_tomcat
-    sudo mv /tmp/frinex_experiment_stats_munin_tomcat_plugin.sh /usr/lib/munin/plugins/frinex_experiment_stats_tomcat
-    sudo chmod 775 /usr/lib/munin/plugins/frinex_experiment_stats_tomcat
-    sudo chown root:root /usr/lib/munin/plugins/frinex_experiment_stats_tomcat
+    #sudo mv /tmp/frinex_experiment_stats_munin_tomcat_plugin.sh /usr/lib/munin/plugins/frinex_experiment_stats_tomcat
+    #sudo chmod 775 /usr/lib/munin/plugins/frinex_experiment_stats_tomcat
+    #sudo chown root:root /usr/lib/munin/plugins/frinex_experiment_stats_tomcat
     #sudo ln -s /usr/lib/munin/plugins/frinex_experiment_stats_tomcat /etc/munin/plugins/frinex_experiment_stats_frinexstaging
     sudo rm /etc/munin/plugins/frinex_experiment_stats_frinexstaging
-    sudo ln -s /usr/lib/munin/plugins/frinex_experiment_stats_tomcat /etc/munin/plugins/frinex_experiment_stats_frinexproduction
-    sudo ln -s /usr/lib/munin/plugins/frinex_experiment_stats_tomcat /etc/munin/plugins/frinex_experiment_stats_productionother
+    #sudo ln -s /usr/lib/munin/plugins/frinex_experiment_stats_tomcat /etc/munin/plugins/frinex_experiment_stats_frinexproduction
+    #sudo ln -s /usr/lib/munin/plugins/frinex_experiment_stats_tomcat /etc/munin/plugins/frinex_experiment_stats_frinexbq4
+    #sudo ln -s /usr/lib/munin/plugins/frinex_experiment_stats_tomcat /etc/munin/plugins/frinex_experiment_stats_ems15
 
+    # instal the external experiment stats plugin and working directories
+    cp script/frinex_external_experiment_stats_munin_tomcat_plugin.sh /tmp/frinex_external_experiment_stats_munin_tomcat_plugin.sh
+    chmod 777 /tmp/frinex_external_experiment_stats_munin_tomcat_plugin.sh
     # instal the external experiment stats plugin and working directories
     cp script/frinex_external_experiment_stats_munin_tomcat_plugin.sh /tmp/frinex_external_experiment_stats_munin_tomcat_plugin.sh
     chmod 777 /tmp/frinex_external_experiment_stats_munin_tomcat_plugin.sh
@@ -92,8 +97,12 @@ else
     sudo chmod 775 /usr/lib/munin/plugins/frinex_external_experiment_stats_
     sudo chown root:root /usr/lib/munin/plugins/frinex_external_experiment_stats_
     sudo mkdir -p /srv/frinex_munin_data/frinex_external_experiment_stats
-    #sudo ln -s /usr/lib/munin/plugins/frinex_external_experiment_stats_ /etc/munin/plugins/frinex_external_experiment_stats_https_host_port_experiment
-    sudo rm /etc/munin/plugins/frinex_external_experiment_stats_https_host_port_experiment
+    #sudo ln -s /usr/lib/munin/plugins/frinex_external_experiment_stats_ /etc/munin/plugins/frinex_external_experiment_stats_http_lux25.mpi.nl_30521_with_stimulus_example_staging_admin
+    sudo rm /etc/munin/plugins/frinex_external_experiment_stats_http_lux25.mpi.nl_30521_with_stimulus_example_staging_admin
+    #sudo ln -s /usr/lib/munin/plugins/frinex_external_experiment_stats_ /etc/munin/plugins/frinex_external_experiment_stats_https_ccp-odc.eva.mpg.de_8444_insitu_en-admin
+    sudo rm /etc/munin/plugins/frinex_external_experiment_stats_https_ccp-odc.eva.mpg.de_8443_insitu_en-admin
+    # sudo ln -s /usr/lib/munin/plugins/frinex_external_experiment_stats_ /etc/munin/plugins/frinex_external_experiment_stats_https_frinexstaging.mpi.nl_443_insitu_en-admin
+    sudo rm /etc/munin/plugins/frinex_external_experiment_stats_https_frinexstaging.mpi.nl_443_insitu_en-admin
 
     # instal the experiment tomcat plugin and working directory
     sudo mkdir -p /srv/frinex_munin_data/tomcat
@@ -104,7 +113,9 @@ else
     sudo chmod 775 /usr/lib/munin/plugins/frinex_tomcat_stats
     sudo chown root:root /usr/lib/munin/plugins/frinex_tomcat_stats
     # sudo ln -s /usr/lib/munin/plugins/frinex_tomcat_stats /etc/munin/plugins/frinex_tomcat_staging_web
+    sudo rm /etc/munin/plugins/frinex_tomcat_staging_web
     # sudo ln -s /usr/lib/munin/plugins/frinex_tomcat_stats /etc/munin/plugins/frinex_tomcat_staging_admin
+    sudo rm /etc/munin/plugins/frinex_tomcat_staging_admin
     sudo ln -s /usr/lib/munin/plugins/frinex_tomcat_stats /etc/munin/plugins/frinex_tomcat_production_web
     sudo ln -s /usr/lib/munin/plugins/frinex_tomcat_stats /etc/munin/plugins/frinex_tomcat_production_admin
     sudo ln -s /usr/lib/munin/plugins/frinex_tomcat_stats /etc/munin/plugins/frinex_tomcat_productionb_web
@@ -118,8 +129,9 @@ else
     sudo mv /tmp/frinex_build_stats_munin_plugin.sh /usr/lib/munin/plugins/frinex_build_stats
     sudo chmod 775 /usr/lib/munin/plugins/frinex_build_stats
     sudo chown root:root /usr/lib/munin/plugins/frinex_build_stats
-    sudo ln -s /usr/lib/munin/plugins/frinex_build_stats /etc/munin/plugins/frinex_build_example0
-    sudo ln -s /usr/lib/munin/plugins/frinex_build_stats /etc/munin/plugins/frinex_build_example1
+    #sudo ln -s /usr/lib/munin/plugins/frinex_build_stats /etc/munin/plugins/frinex_build_lux25
+    sudo rm /etc/munin/plugins/frinex_build_lux25
+    sudo ln -s /usr/lib/munin/plugins/frinex_build_stats /etc/munin/plugins/frinex_build_frinexbuild
 
     # instal the frinex tomcat docker ratio plugin and working directory
     sudo mkdir -p /srv/frinex_munin_data/frinex_proxy_status
@@ -129,25 +141,19 @@ else
     sudo mv /tmp/frinex_munin_proxy_status.sh /usr/lib/munin/plugins/frinex_proxy_status_
     sudo chmod 775 /usr/lib/munin/plugins/frinex_proxy_status_
     sudo chown root:root /usr/lib/munin/plugins/frinex_proxy_status_
-    sudo ln -s /usr/lib/munin/plugins/frinex_proxy_status_ /etc/munin/plugins/frinex_proxy_status_tomcaturl_nginxurl_stagingorproduction
+    #sudo ln -s /usr/lib/munin/plugins/frinex_proxy_status_ /etc/munin/plugins/frinex_proxy_status_frinexstaging_frinexstagingtest.mpi.nl_staging
+    sudo rm /etc/munin/plugins/frinex_proxy_status_frinexstaging_frinexstagingtest.mpi.nl_staging
+    #sudo ln -s /usr/lib/munin/plugins/frinex_proxy_status_ /etc/munin/plugins/frinex_proxy_status_frinexstaging_frinexstaging.mpi.nl_staging
+    sudo rm /etc/munin/plugins/frinex_proxy_status_frinexstaging_frinexstaging.mpi.nl_staging
+    #sudo ln -s /usr/lib/munin/plugins/frinex_proxy_status_ /etc/munin/plugins/frinex_proxy_status_ems15_frinexstaging.mpi.nl_staging
+    sudo rm /etc/munin/plugins/frinex_proxy_status_ems15_frinexstaging.mpi.nl_staging
 
-    # install the experiment database statistics plugin
-    sudo mkdir -p /srv/frinex_munin_data/database_stats
-    cp script/frinex_experiment_database_plugin.sh /tmp/frinex_experiment_database_plugin.sh
-    chmod 777 /tmp/frinex_experiment_database_plugin.sh
-    sudo rm /usr/lib/munin/plugins/frinex_database_stats_
-    sudo mv /tmp/frinex_munin_proxy_status.sh /usr/lib/munin/plugins/frinex_database_stats_
-    sudo chmod 775 /usr/lib/munin/plugins/frinex_database_stats_
-    sudo chown root:root /usr/lib/munin/plugins/frinex_database_stats_
-    sudo ln -s /usr/lib/munin/plugins/frinex_database_stats_ /etc/munin/plugins/frinex_database_stats_staging
-    sudo ln -s /usr/lib/munin/plugins/frinex_database_stats_ /etc/munin/plugins/frinex_database_stats_production
-    # sudo ln -s /usr/lib/munin/plugins/frinex_database_stats_ /etc/munin/plugins/frinex_database_stats_localhost
 
     # boot strap the experiment stats plugin data directly from postgres
-    docker run -v /srv/frinex_munin_data/stats:/frinex_munin_stats -it --rm --name bootstrap_munin_stats frinex_db_manager:latest bash /FrinexBuildService/stats/bootstrap_munin_statistics.sh
+    #docker run -v /srv/frinex_munin_data/stats:/frinex_munin_stats -it --rm --name bootstrap_munin_stats frinex_db_manager:latest bash /FrinexBuildService/stats/bootstrap_munin_statistics.sh
 
     # generate the JSON file containing experiment stats directly from postgres for use in the build server pages
-    docker run -v buildServerTarget:/FrinexBuildService/artifacts -it --rm --name bootstrap_public_stats frinex_db_manager:latest bash -c "/FrinexBuildService/stats/bootstrap_public_statistics.sh > /FrinexBuildService/artifacts/staging_public_stats.json"
+    #docker run -v buildServerTarget:/FrinexBuildService/artifacts -it --rm --name bootstrap_public_stats frinex_db_manager:latest bash -c "/FrinexBuildService/stats/bootstrap_public_statistics.sh > /FrinexBuildService/artifacts/staging_public_stats.json"
 
     # please note that the following needs to be added to /etc/munin/plugin-conf.d/munin-node
     #   [frinex_*]

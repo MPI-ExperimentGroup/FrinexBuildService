@@ -35,6 +35,6 @@ else
         echo $currentService
         # update each web and admin service with the following parameters
         # using --force to free all memory by triggering a restart of each service
-	    sudo docker service update --force --replicas=1 --limit-cpu="2.0" --limit-memory=1024m $currentService
+	    sudo docker service update --force --replicas=1 --limit-cpu="3.0" --limit-memory=350m $currentService
     done
 fi;
