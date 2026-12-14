@@ -21,7 +21,7 @@
 # http://<frinexbuild>/frinex_restart_experient.log
 
 # staging services run for debug/draft/staging/production; production services run for production only
-# experiments outside their publishDate/expiryDate window are excluded
+# experiments before their publishDate are excluded, after their expiryDate only the admin is kept
 today=$(date +%Y-%m-%d)
 # frinexproduction.mpi.nl is the legacy tomcat server; change this to frinexproduction.mpi.nl once it has been switched to the swarm
 productionSwarmHost="frinexproductiontest.mpi.nl"
@@ -65,6 +65,12 @@ request_restart() {
     fi
     curl "http://frinexbuild:8010/cgi/frinex_restart_experient.cgi?$1"
 }
+# an expired experiment keeps its admin (to access the collected data) but its web component is not run
+is_expired_experiment() {
+    local expiry
+    expiry=$(grep -m1 -o 'expiryDate="[^"]*"' "/FrinexBuildService/artifacts/$1/$1.xml" 2>/dev/null | sed 's/expiryDate="\(.*\)"/\1/')
+    [[ "$expiry" && "$today" > "$expiry" ]]
+}
 serviceNameArray=$(find /FrinexBuildService/artifacts -name "*.xml" -type f -print0 2>/dev/null | \
     xargs -0 awk '
         FNR == 1 { inDep = 0; buf = ""; found = 0 }
@@ -92,18 +98,8 @@ serviceNameArray=$(find /FrinexBuildService/artifacts -name "*.xml" -type f -pri
         }
     ' | while IFS=" " read -r experimentName deploymentState publishDate expiryDate; do
         [[ "$publishDate" && "$today" < "$publishDate" ]] && continue
-        if [[ "$expiryDate" && "$today" > "$expiryDate" ]]; then
-            # keep expired experiments only if they have recent use in the last 6 months
-            hasRecentStats=""
-            for statsFile in /FrinexBuildService/artifacts/"$experimentName"/*_admin-public_usage_stats.json; do
-                has_recent_use "$statsFile" && hasRecentStats="$statsFile" && break
-            done
-            if [[ -z "$hasRecentStats" ]]; then
-                # stderr is used because stdout of this loop is captured as the deployment list
-                echo "${experimentName} expired on ${expiryDate} and has no recent use, excluded from the deployments" >&2
-                continue
-            fi
-        fi
+        # expired experiments keep their admin but not their web component (see is_expired_experiment)
+        [[ "$expiryDate" && "$today" > "$expiryDate" ]] && echo "${experimentName} expired on ${expiryDate}, the admin is kept and the web component is not run" >&2
         case "$deploymentState" in
             debug|draft|staging|production)
                 echo "${experimentName}_staging_admin" ;;
@@ -350,6 +346,9 @@ for serviceName in $serviceNameArray; do
             # if its not been shutdown then check the web component and kill if not healthy (we could "service update --force" but that might keep repeating)
             # webPortNumber=$(sudo docker service inspect --format "{{.Endpoint.Ports}}" $webServiceName | awk '{print $4}')
             # if [[ "$webPortNumber" ]]; then
+            if is_expired_experiment "$experimentArtifactsDirectory"; then
+                echo "expired experiment, web component not checked"
+            else
             if [[ $webServiceName == *_production_web ]]; then
                 swarmProxyHost="$productionSwarmHost"
             else
@@ -365,6 +364,7 @@ for serviceName in $serviceNameArray; do
                     echo "broken web component, requesting restart";
                     request_restart "$webServiceName" updating
                 fi
+            fi
             fi
             # else
             #     ((needsUpdating++))
@@ -399,11 +399,23 @@ for expectedServiceName in $(for statsFile in /FrinexBuildService/artifacts/*/*_
         echo "${expectedServiceName}_admin requesting start up"
         request_restart "${expectedServiceName}_admin" starting
     fi
-    if [[ $serviceNameUpdatedArray == *"${expectedServiceName}_web"* ]]; then
+    if is_expired_experiment "${expectedServiceName%_*}"; then
+        echo "${expectedServiceName}_web not started, the experiment has expired"
+    elif [[ $serviceNameUpdatedArray == *"${expectedServiceName}_web"* ]]; then
         echo "${expectedServiceName}_web OK"
     else
         echo "${expectedServiceName}_web requesting start up"
         request_restart "${expectedServiceName}_web" starting
+    fi
+done
+
+echo "stopping web components of expired experiments"
+for runningWebName in $(echo "$serviceNameUpdatedArray" | grep -E "_web$"); do
+    expiredDirectory=$(echo "$runningWebName" | sed -E 's/_(staging|production)_web$//')
+    if is_expired_experiment "$expiredDirectory"; then
+        echo "$runningWebName belongs to an expired experiment, stopping"
+        ((canBeTerminated++))
+        sudo docker service ls --format '{{.Name}}' | grep -Ei "^${runningWebName}[_0-9]*$" | xargs -r sudo docker service rm
     fi
 done
 
