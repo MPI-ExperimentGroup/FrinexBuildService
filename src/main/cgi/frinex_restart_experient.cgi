@@ -137,8 +137,13 @@ if [ -f /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war ]; 
 elif [ -f /FrinexBuildService/artifacts/$experimentDirectory/$experimentDirectory.xml ]; then
     echo "The experiment ${cleanedInput}.war does not exist, probably undeployed."
     echo "$(date), not found, $cleanedInput, $QUERY_STRING" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
+    expiryDate=$(grep -m1 -o 'expiryDate="[^"]*"' /FrinexBuildService/artifacts/$experimentDirectory/$experimentDirectory.xml | sed 's/expiryDate="\(.*\)"/\1/')
     if [ -f "$validationErrorFile" ]; then
         echo "$(date), not building, the xml failed validation, $cleanedInput" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
+        echo "<br>This experiment cannot be started because its configuration is invalid."
+    elif [ -n "$expiryDate" ] && [[ "$(date +%Y-%m-%d)" > "$expiryDate" ]] && [ -z "$(ls /FrinexBuildService/artifacts/$experimentDirectory/*_admin-public_usage_stats.json 2>/dev/null)" ]; then
+        echo "$(date), not building, the experiment expired on $expiryDate, $cleanedInput" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
+        echo "<br>This experiment expired on ${expiryDate} and has not been used recently so it is not started. The experiment owner can extend the expiry date in the experiment configuration."
     elif [[ "$cleanedInput" == *_staging_admin || "$cleanedInput" == *_production_admin ]]; then
         echo "Building admin war for $cleanedInput<br>"
         request_admin_war_build

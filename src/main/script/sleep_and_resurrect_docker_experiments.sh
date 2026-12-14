@@ -98,7 +98,11 @@ serviceNameArray=$(find /FrinexBuildService/artifacts -name "*.xml" -type f -pri
             for statsFile in /FrinexBuildService/artifacts/"$experimentName"/*_admin-public_usage_stats.json; do
                 has_recent_use "$statsFile" && hasRecentStats="$statsFile" && break
             done
-            [[ -z "$hasRecentStats" ]] && continue
+            if [[ -z "$hasRecentStats" ]]; then
+                # stderr is used because stdout of this loop is captured as the deployment list
+                echo "${experimentName} expired on ${expiryDate} and has no recent use, excluded from the deployments" >&2
+                continue
+            fi
         fi
         case "$deploymentState" in
             debug|draft|staging|production)
