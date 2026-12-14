@@ -19,6 +19,7 @@ if [ ! -f "/FrinexBuildService/artifacts/$buildName/$buildName.xml" ]; then
     exit 1
 fi
 
+buildStartTime=$(date +%s)
 buildContainerName="$cleanedInput"
 frinexVersion="admin-stable" #            + ((currentEntry.frinexVersion === "alpha") ? "alpha" : 'admin-stable')
 buildContainerOptions=$(grep buildContainerOptions /FrinexBuildService/publish.properties | sed "s/buildContainerOptions[ ]*=[ ]*//g" | tr -d "\n" | tr -d "\r");
@@ -152,3 +153,13 @@ sudo docker run --name "$buildContainerName" \
 # sync the built WAR and JAR files
 echo "sync the built WAR and JAR files"
 bash /FrinexBuildService/script/sync_file_to_swarm_nodes.sh /FrinexBuildService/protected/$buildName/${buildName}_${deployEnv}_admin.war /FrinexBuildService/artifacts/$buildName/${buildName}_${deployEnv}_admin_sources.jar;
+
+# without this the admin would only be started by the next hourly run of the service manager
+restartServiceUrl=$(grep restartServiceUrl /FrinexBuildService/publish.properties | sed "s/restartServiceUrl[ ]*=[ ]*//g" | tr -d "\n" | tr -d "\r")
+adminWar="/FrinexBuildService/protected/$buildName/${buildName}_${deployEnv}_admin.war"
+if [ -n "$restartServiceUrl" ] && [ -f "$adminWar" ] && [ "$(stat -c %Y "$adminWar")" -ge "$buildStartTime" ]; then
+    echo "requesting start of ${buildName}_${deployEnv}_admin"
+    curl -sk "$restartServiceUrl?${buildName}_${deployEnv}_admin" | sed 's/<[^>]*>//g' | grep -v '^\s*$'
+else
+    echo "the admin war was not built, no start requested"
+fi

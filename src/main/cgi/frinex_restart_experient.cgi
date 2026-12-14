@@ -27,6 +27,16 @@ echo "Content-type: text/html"
 echo ''
 cleanedInput=$(echo "$QUERY_STRING" | sed -En 's/([0-9a-z_]+).*/\1/p')
 experimentDirectory=$(echo "$cleanedInput" | sed 's/_production_web$//g'| sed 's/_production_admin$//g' | sed 's/_staging_web$//g'| sed 's/_staging_admin$//g')
+# this page is public, so the build response is only logged and the user gets a generic status
+request_admin_war_build() {
+    buildResponse=$(curl -sk -u "BUILD_ADMIN_WAR_CREDENTIALS" -w '\n%{http_code}' "BUILD_ADMIN_WAR_URL?$cleanedInput" 2>&1)
+    echo "$(date), build admin war, $cleanedInput, $buildResponse" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
+    case "${buildResponse##*$'\n'}" in
+        200|409) ;;
+        429|503) echo "The server is busy, please try again later<br>" ;;
+        *) echo "The experiment could not be started, please try again later<br>" ;;
+    esac
+}
 # the admin and web wars are both in /FrinexBuildService/protected only public wars eg src are in /FrinexBuildService/artifacts
 if [ -f /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war ]; then
     if  [ "$QUERY_STRING" == "$cleanedInput&actuator/health" ] || [ "$QUERY_STRING" == "$cleanedInput&health" ]; then
@@ -34,7 +44,8 @@ if [ -f /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war ]; 
         # echo "$(date), status, $cleanedInput, $QUERY_STRING" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
     else
         firstParam=${QUERY_STRING%%&*}
-        if [[ "$firstParam" == *_admin ]]; then
+        # an admin war built within the last 30 minutes comes from the current build image so it is not version checked again, otherwise an out of date build image would cause a rebuild loop
+        if [[ "$firstParam" == *_admin ]] && [ -z "$(find /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war -mmin -30 2>/dev/null)" ]; then
             version=$(
                 unzip -p /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war WEB-INF/classes/Version.properties |
                 grep '^projectVersion=' |
@@ -51,9 +62,10 @@ if [ -f /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war ]; 
                 echo "terminating stale service $cleanedInput<br>"
                 echo "$(date), terminating stale service, $cleanedInput, $version" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
                 sudo docker service ls --format '{{.Name}}' | grep -Ei "^${cleanedInput}[_0-9]*" | xargs -r sudo docker service rm &>> /usr/local/apache2/htdocs/frinex_restart_experient.log
-                echo "Please reload this page<br>"
+                request_admin_war_build
+                echo "Please reload this page in a few minutes<br>"
                 echo "<button onClick=\"window.location.reload();\">Refresh Page</button>"
-                # the war has been renamed so it cannot be restarted here, the next request will build a new admin war
+                # the war has been renamed so it cannot be restarted here, the new admin war is built now and build_admin_war.sh requests the start once it exists
                 exit 0
             fi
         fi
@@ -124,14 +136,7 @@ elif [ -f /FrinexBuildService/artifacts/$experimentDirectory/$experimentDirector
     echo "$(date), not found, $cleanedInput, $QUERY_STRING" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
     if [[ "$cleanedInput" == *_staging_admin || "$cleanedInput" == *_production_admin ]]; then
         echo "Building admin war for $cleanedInput<br>"
-        # this page is public, so the build response is only logged and the user gets a generic status
-        buildResponse=$(curl -sk -u "BUILD_ADMIN_WAR_CREDENTIALS" -w '\n%{http_code}' "BUILD_ADMIN_WAR_URL?$cleanedInput" 2>&1)
-        echo "$(date), build admin war, $cleanedInput, $buildResponse" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
-        case "${buildResponse##*$'\n'}" in
-            200|409) ;;
-            429|503) echo "The server is busy, please try again later<br>" ;;
-            *) echo "The experiment could not be started, please try again later<br>" ;;
-        esac
+        request_admin_war_build
         echo "Please reload this page in a few minutes<br>"
         echo "<button onClick=\"window.location.reload();\">Refresh Page</button>"
     fi
