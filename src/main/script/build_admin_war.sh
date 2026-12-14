@@ -19,6 +19,11 @@ if [ ! -f "/FrinexBuildService/artifacts/$buildName/$buildName.xml" ]; then
     exit 1
 fi
 
+if [ -f "/FrinexBuildService/artifacts/$buildName/${buildName}_validation_error.txt" ]; then
+    echo "The configuration failed validation so it cannot be built: /FrinexBuildService/artifacts/$buildName/${buildName}_validation_error.txt" >&2
+    exit 1
+fi
+
 buildStartTime=$(date +%s)
 buildContainerName="$cleanedInput"
 frinexVersion="admin-stable" #            + ((currentEntry.frinexVersion === "alpha") ? "alpha" : 'admin-stable')

@@ -179,7 +179,10 @@ for serviceName in $serviceNameArray; do
     fi
     if [[ $serviceIsRunning -eq 0 ]]; then
         usageStatsJson="/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"
-        if [[ ! -f "$usageStatsJson" ]]; then
+        if [[ ! -f "$usageStatsJson" && -f "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/${experimentArtifactsDirectory}_validation_error.txt" ]]; then
+            # the build service writes this file while the latest xml fails validation, the experiment cannot be built so there is nothing to start
+            echo "${adminServiceName} is not running and its xml failed validation, not requesting start"
+        elif [[ ! -f "$usageStatsJson" ]]; then
             ((recentyStarted++))
             recentyStartedStaging=$(( $recentyStartedStaging + $isStaging ))
             recentyStartedProduction=$(( $recentyStartedProduction + $isProduction ))

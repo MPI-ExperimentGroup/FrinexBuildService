@@ -27,6 +27,8 @@ echo "Content-type: text/html"
 echo ''
 cleanedInput=$(echo "$QUERY_STRING" | sed -En 's/([0-9a-z_]+).*/\1/p')
 experimentDirectory=$(echo "$cleanedInput" | sed 's/_production_web$//g'| sed 's/_production_admin$//g' | sed 's/_staging_web$//g'| sed 's/_staging_admin$//g')
+# this file exists while the latest xml failed validation, such an experiment cannot be built
+validationErrorFile=/FrinexBuildService/artifacts/$experimentDirectory/${experimentDirectory}_validation_error.txt
 # this page is public, so the build response is only logged and the user gets a generic status
 request_admin_war_build() {
     buildResponse=$(curl -sk -u "BUILD_ADMIN_WAR_CREDENTIALS" -w '\n%{http_code}' "BUILD_ADMIN_WAR_URL?$cleanedInput" 2>&1)
@@ -45,7 +47,8 @@ if [ -f /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war ]; 
     else
         firstParam=${QUERY_STRING%%&*}
         # an admin war built within the last 30 minutes comes from the current build image so it is not version checked again, otherwise an out of date build image would cause a rebuild loop
-        if [[ "$firstParam" == *_admin ]] && [ -z "$(find /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war -mmin -30 2>/dev/null)" ]; then
+        # an out of date admin war is also kept when the xml failed validation, because a replacement could not be built
+        if [[ "$firstParam" == *_admin ]] && [ ! -f "$validationErrorFile" ] && [ -z "$(find /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war -mmin -30 2>/dev/null)" ]; then
             version=$(
                 unzip -p /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war WEB-INF/classes/Version.properties |
                 grep '^projectVersion=' |
@@ -134,7 +137,9 @@ if [ -f /FrinexBuildService/protected/$experimentDirectory/$cleanedInput.war ]; 
 elif [ -f /FrinexBuildService/artifacts/$experimentDirectory/$experimentDirectory.xml ]; then
     echo "The experiment ${cleanedInput}.war does not exist, probably undeployed."
     echo "$(date), not found, $cleanedInput, $QUERY_STRING" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
-    if [[ "$cleanedInput" == *_staging_admin || "$cleanedInput" == *_production_admin ]]; then
+    if [ -f "$validationErrorFile" ]; then
+        echo "$(date), not building, the xml failed validation, $cleanedInput" >> /usr/local/apache2/htdocs/frinex_restart_experient.log
+    elif [[ "$cleanedInput" == *_staging_admin || "$cleanedInput" == *_production_admin ]]; then
         echo "Building admin war for $cleanedInput<br>"
         request_admin_war_build
         echo "Please reload this page in a few minutes<br>"
