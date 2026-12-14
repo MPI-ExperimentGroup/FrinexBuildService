@@ -33,6 +33,20 @@ has_recent_use() {
     grep -qE "sessionFirstAndLastSeen.*($recentUseDates).*\]\]" "$1" && return 0
     grep -oE "sessionFirstAndLastSeen.*" "$1" | grep -oE "[0-9]{10}(\.[0-9]+)?" | awk -v start="$recentUseEpochStart" '$1 >= start { found = 1; exit } END { exit !found }'
 }
+# a complete usage stats response has the session list as its last key, closed by the final brace
+# a truncated response must not be saved or used to decide that a service can be stopped
+is_complete_stats() {
+    [[ -s "$1" ]] || return 1
+    grep -q "sessionFirstAndLastSeen" "$1" 2>/dev/null || return 1
+    local ending
+    ending=$(tail -c 16 "$1" | tr -d ' \r\n')
+    [[ "$ending" == *']]}' || "$ending" == *'[]}' ]]
+}
+# a saved stats file that was cut off (it does not end with the closing brace) says nothing about recent use
+is_truncated_stats() {
+    [[ -s "$1" ]] || return 1
+    [[ "$(tail -c 16 "$1" | tr -d ' \r\n' | tail -c 1)" != "}" ]]
+}
 # usage: request_restart <serviceName> <starting|updating>; each service is requested at most once per run
 request_restart() {
     if [[ "$restartRequested" == *" $1 "* ]]; then
@@ -171,6 +185,9 @@ for serviceName in $serviceNameArray; do
             recentyStartedProduction=$(( $recentyStartedProduction + $isProduction ))
             echo 'not running and no usage stats found, possibly newly deployed, requesting start'
             request_restart "${adminServiceName}" starting
+        elif is_truncated_stats "$usageStatsJson"; then
+            echo "${adminServiceName} is not running and its saved usage stats are incomplete, requesting start to refresh them"
+            request_restart "${adminServiceName}" starting
         elif has_recent_use "$usageStatsJson"; then
             echo "${adminServiceName} has recent use but is not running, requesting start"
             request_restart "${adminServiceName}" starting
@@ -281,7 +298,7 @@ for serviceName in $serviceNameArray; do
             # cat /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
             # echo ""
             echo ""
-            if has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp"; then
+            if is_complete_stats "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp" && has_recent_use "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp"; then
                 ((hasRecentUse++))
                 hasRecentUseStaging=$(( $hasRecentUseStaging + $isStaging ))
                 hasRecentUseProduction=$(( $hasRecentUseProduction + $isProduction ))
@@ -292,8 +309,8 @@ for serviceName in $serviceNameArray; do
                 # echo "wakeResult: $wakeResult"
             else
                 # this section will terminate both the admin and web services for this experiment
-                # check that we got a valid JSON response by looking for sessionFirstAndLastSeen, if found then wait until the service is N days old otherwise terminate it
-                if cat /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp | grep -qE "sessionFirstAndLastSeen"; then
+                # only a complete JSON response (see is_complete_stats) can show that there is no recent use, if so then wait until the service is N days old otherwise terminate it
+                if is_complete_stats "/FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp"; then
                     mv -f /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json
                     fileInNeedOfSync="$fileInNeedOfSync /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.json"
                     if (( $daysSinceStarted < 14 )); then 
@@ -318,9 +335,9 @@ for serviceName in $serviceNameArray; do
                         echo 'no recent use so can be terminated';
                     fi
                 else
-                    rm /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
-                    # the swarm admin is health checked and restarted above (productionSwarmHost / frinexstaging), so a failed stats fetch only means the stats are not updated
-                    echo 'admin usage stats not available, keeping the last known usage stats';
+                    rm -f /FrinexBuildService/artifacts/$experimentArtifactsDirectory/$serviceName-public_usage_stats.temp
+                    # the swarm admin is health checked and restarted above (productionSwarmHost / frinexstaging), so an incomplete or failed stats fetch only means the stats are not updated
+                    echo 'admin usage stats incomplete or not available, keeping the last known usage stats';
                 fi
             fi
             # if its not been shutdown then check the web component and kill if not healthy (we could "service update --force" but that might keep repeating)
@@ -389,6 +406,7 @@ echo "stopping excluded services"
 runningServiceList=" $(echo $serviceNameUpdatedArray) "
 excludedChecked=" "
 excludedKept=" "
+excludedHeld=" "
 for runningServiceName in $serviceNameUpdatedArray; do
     runningAdminName=$(echo "$runningServiceName" | sed 's/_web$/_admin/g')
     [[ "$serviceNameList" == *" $runningAdminName "* ]] && continue
@@ -406,17 +424,25 @@ for runningServiceName in $serviceNameUpdatedArray; do
             sudo chown -R frinex:www-data /FrinexBuildService/artifacts/$excludedDirectory/
             sudo chmod -R ug+rwx /FrinexBuildService/artifacts/$excludedDirectory/
             curl -k --silent --connect-timeout 5 --max-time 60 "https://$excludedHost/$excludedDirectory-admin/public_usage_stats" > "$excludedStatsJson.temp"
-            if grep -qE "sessionFirstAndLastSeen.*\]\]" "$excludedStatsJson.temp"; then
+            if is_complete_stats "$excludedStatsJson.temp"; then
                 mv -f "$excludedStatsJson.temp" "$excludedStatsJson"
                 fileInNeedOfSync="$fileInNeedOfSync $excludedStatsJson"
             else
                 rm -f "$excludedStatsJson.temp"
+                # a running admin that gives no complete usage stats cannot be judged as unused
+                excludedHeld="$excludedHeld$runningAdminName "
             fi
         fi
         has_recent_use "$excludedStatsJson" && excludedKept="$excludedKept$runningAdminName "
+        # a saved stats file that is itself incomplete cannot be used to decide on removal either
+        is_truncated_stats "$excludedStatsJson" && excludedHeld="$excludedHeld$runningAdminName "
     fi
     if [[ "$excludedKept" == *" $runningAdminName "* ]]; then
         echo "$runningServiceName excluded from serviceNameArray but has recent use, keeping"
+        continue
+    fi
+    if [[ "$excludedHeld" == *" $runningAdminName "* ]]; then
+        echo "$runningServiceName excluded from serviceNameArray but its usage stats are incomplete or not available, keeping"
         continue
     fi
     minutesSinceUpdated=""
